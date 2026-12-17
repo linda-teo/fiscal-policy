@@ -1261,6 +1261,49 @@ svg .ink-stroke {
   background: var(--butter);
 }
 
+#pdf-toast {
+  display: none;
+  position: fixed;
+  left: 50%;
+  top: 64px;
+  transform: translateX(-50%);
+  z-index: 9500;
+  max-width: min(640px, 92vw);
+  padding: 10px 18px;
+  background: var(--butter-soft);
+  border: 3px solid var(--ink);
+  border-radius: 16px 20px 15px 18px;
+  box-shadow: 5px 6px 0 rgba(43, 45, 66, 0.22);
+  font-family: var(--font-body);
+  font-size: 18px;
+  color: var(--ink);
+  align-items: center;
+  gap: 12px;
+}
+
+#pdf-toast.show {
+  display: flex;
+}
+
+#pdf-toast a {
+  color: #1d5d7a;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+#pdf-toast-close {
+  font-family: var(--font-body);
+  font-size: 16px;
+  color: var(--ink);
+  background: var(--white-card);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 /* ==================== INTERACTIVE DRAGGABLE CHECKPOINT OVERLAY ==================== */
 #checkpoint-overlay {
   display: none;
@@ -5100,9 +5143,69 @@ svg .ink-stroke {
 
     btnPlay.addEventListener("click", () => setPlaying(!isPlaying));
 
+    function isInIframe() {
+      try {
+        return window.self !== window.top;
+      } catch (_err) {
+        return true;
+      }
+    }
+
+    function buildPrintUrl() {
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set("print", "1");
+        return u.toString();
+      } catch (_err) {
+        const sep = window.location.href.includes("?") ? "&" : "?";
+        return `${window.location.href}${sep}print=1`;
+      }
+    }
+
+    function showToast(printUrl) {
+      let toast = document.getElementById("pdf-toast");
+      if (!toast) {
+        toast = document.createElement("div");
+        toast.id = "pdf-toast";
+        toast.setAttribute("role", "alert");
+        document.body.appendChild(toast);
+      }
+      toast.innerHTML = "";
+      const span = document.createElement("span");
+      span.appendChild(
+        document.createTextNode("Opening printable view in a new tab — if blocked, ")
+      );
+      const link = document.createElement("a");
+      link.href = printUrl;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "open the A4 PDF page here";
+      span.appendChild(link);
+      span.appendChild(document.createTextNode("."));
+      const closeBtn = document.createElement("button");
+      closeBtn.id = "pdf-toast-close";
+      closeBtn.type = "button";
+      closeBtn.setAttribute("aria-label", "Dismiss");
+      closeBtn.textContent = "✕";
+      closeBtn.addEventListener("click", () => toast.classList.remove("show"), { once: true });
+      toast.appendChild(span);
+      toast.appendChild(closeBtn);
+      toast.classList.add("show");
+    }
+
     btnPdf.addEventListener("click", () => {
       if (isPlaying) setPlaying(false);
-      window.print();
+      if (!isInIframe()) {
+        window.print();
+        return;
+      }
+      const printUrl = buildPrintUrl();
+      const win = window.open(printUrl, "_blank", "noopener");
+      // With "noopener", browsers return null even on success (and also when blocked),
+      // so show a brief non-intrusive fallback toast with a direct clickable link.
+      if (!win || win.closed) {
+        showToast(printUrl);
+      }
     });
 
     btnSpeed.addEventListener("click", () => {
@@ -5158,6 +5261,23 @@ svg .ink-stroke {
 
     tl.time(0);
     updateUi(0);
+
+    // Auto-invoke print dialog when opened directly with ?print=1 (e.g. popped out from Google Sites iframe)
+    if (params.get("print") === "1") {
+      startOverlay.classList.add("hidden");
+      const triggerPrint = () => {
+        const fontsReady =
+          document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+        fontsReady.then(() => {
+          window.print();
+        });
+      };
+      if (document.readyState === "complete") {
+        triggerPrint();
+      } else {
+        window.addEventListener("load", triggerPrint, { once: true });
+      }
+    }
   }
 
   if (document.readyState === "loading") {
